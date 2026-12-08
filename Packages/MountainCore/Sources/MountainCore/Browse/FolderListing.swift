@@ -8,13 +8,17 @@ public struct RemoteEntry: Sendable, Hashable, Identifiable {
   public let kind: Kind
   public let size: Int64?
   public let lastModified: Date?
+  public let eTag: String?
 
-  public init(key: String, name: String, kind: Kind, size: Int64?, lastModified: Date?) {
+  public init(
+    key: String, name: String, kind: Kind, size: Int64?, lastModified: Date?, eTag: String? = nil
+  ) {
     self.key = key
     self.name = name
     self.kind = kind
     self.size = size
     self.lastModified = lastModified
+    self.eTag = eTag
   }
 
   public var id: String { key }
@@ -24,6 +28,7 @@ public struct RemoteEntry: Sendable, Hashable, Identifiable {
   public static func == (lhs: RemoteEntry, rhs: RemoteEntry) -> Bool {
     lhs.key.utf8.elementsEqual(rhs.key.utf8) && lhs.name.utf8.elementsEqual(rhs.name.utf8)
       && lhs.kind == rhs.kind && lhs.size == rhs.size && lhs.lastModified == rhs.lastModified
+      && lhs.eTag == rhs.eTag
   }
 
   public func hash(into hasher: inout Hasher) {
@@ -31,6 +36,7 @@ public struct RemoteEntry: Sendable, Hashable, Identifiable {
     hasher.combine(kind)
     hasher.combine(size)
     hasher.combine(lastModified)
+    hasher.combine(eTag)
   }
 }
 

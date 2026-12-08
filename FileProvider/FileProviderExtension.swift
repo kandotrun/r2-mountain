@@ -13,7 +13,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     super.init()
   }
 
-  func invalidate() {}
+  func invalidate() {
+    if let service = try? mount() { Task { await service.invalidate() } }
+  }
 
   private func mount() throws -> MountService { try service.get() }
 
@@ -77,6 +79,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     let reply = Unchecked(completionHandler)
     let once = Once()
     let progress = Progress(totalUnitCount: 100)
+    let expectedVersion = requestedVersion.flatMap {
+      String(data: $0.contentVersion, encoding: .utf8)
+    }
     return perform(
       progress, once: once, onCancel: { reply.value(nil, nil, Self.cancelled) },
       work: {
@@ -87,6 +92,13 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
           let total = max(1, record.size ?? 1)
           progress.totalUnitCount = total
           let destination = try await service.temporaryFile()
+          if service.isSMB {
+            let current = try await service.downloadSMB(
+              record: record, to: destination, expectedVersion: expectedVersion
+            ) { progress.completedUnitCount = min(total, $0) }
+            once.run { reply.value(destination, FileProviderItem(current), nil) }
+            return
+          }
           let metadata = try await service.current().client.download(
             key: record.key, to: destination
           ) {
@@ -103,6 +115,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             try? await service.store.upsert(latest)
           }
           once.run { reply.value(destination, FileProviderItem(latest), nil) }
+        } catch SMBError.conflict {
+          if let service = try? self.mount() { service.signalWorkingSet() }
+          once.run { reply.value(nil, nil, NSFileProviderError(.versionNoLongerAvailable)) }
         } catch {
           once.run { reply.value(nil, nil, MountService.fileProviderError(error)) }
         }
@@ -129,6 +144,13 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
           let service = try self.mount()
           if template.value.contentType?.conforms(to: .symbolicLink) == true {
             throw MountService.permanentlyUnsupported
+          }
+          if service.isSMB {
+            let record = try await SMBFileOperations.create(
+              template.value, contents: url, mayExist: mayExist, service: service,
+              progress: progress)
+            once.run { reply.value(record.map(FileProviderItem.init), [], false, nil) }
+            return
           }
           let waited = try await service.record(template.value.parentItemIdentifier)
           await service.waitUntilFree(waited.key)
@@ -207,11 +229,19 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     let once = Once()
     let progress = Progress(totalUnitCount: 100)
     let contentVersion = version.contentVersion.map { String(format: "%02x", $0) }.joined()
+    let baseTag = String(data: version.contentVersion, encoding: .utf8)
     return perform(
       progress, once: once, onCancel: { reply.value(nil, [], false, Self.cancelled) },
       work: {
         do {
           let service = try self.mount()
+          if service.isSMB {
+            let record = try await SMBFileOperations.modify(
+              item.value, baseVersion: baseTag, changedFields: changedFields, contents: newContents,
+              service: service, progress: progress)
+            once.run { reply.value(FileProviderItem(record), [], false, nil) }
+            return
+          }
           let waited = try await service.record(item.value.itemIdentifier)
           guard waited.id != ItemRecord.rootID, item.value.parentItemIdentifier != .trashContainer
           else {
@@ -320,11 +350,19 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     let once = Once()
     let recursive = options.contains(.recursive)
     let progress = Progress(totalUnitCount: 1)
+    let baseTag = String(data: version.contentVersion, encoding: .utf8)
     return perform(
       progress, once: once, onCancel: { reply.value(Self.cancelled) },
       work: {
         do {
           let service = try self.mount()
+          if service.isSMB {
+            try await SMBFileOperations.delete(
+              identifier, baseVersion: baseTag, recursive: recursive, service: service)
+            progress.completedUnitCount = 1
+            once.run { reply.value(nil) }
+            return
+          }
           guard let waited = await service.store.record(id: identifier.recordID) else {
             once.run { reply.value(nil) }
             return

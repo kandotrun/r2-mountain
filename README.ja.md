@@ -9,14 +9,14 @@ Cloudflare R2 in Finder
 **Cloudflare R2 を、Finder のふつうの場所に。**<br>
 大きなファイルもドラッグするだけ。途中で止まっても続きから送ります。
 
-Cloudflare R2 専用の macOS アプリです。<br>
-バケットを Finder のサイドバーに表示し、メニューバーとウィンドウからもアップロードできます。
+Cloudflare R2 を Finder のサイドバーに表示する macOS アプリです。<br>
+メニューバーとウィンドウから R2 にアップロードでき、SMB（Samba）や NFS 4.1 の共有にも接続できます。
 
 <sub>R2 のダッシュボードでは大きなファイルを上げられないため、自分の Mac で使うために作りました。</sub>
 
 [![macOS 26+](https://img.shields.io/badge/macOS-26%2B-15171a?logo=apple&logoColor=white)](#-はじめかた)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white&labelColor=15171a)](#-構成)
-[![Cloudflare R2 専用](https://img.shields.io/badge/Cloudflare-R2%20%E5%B0%82%E7%94%A8-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-できること)
+[![Cloudflare R2](https://img.shields.io/badge/Cloudflare-R2-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-できること)
 [![Finder File Provider](https://img.shields.io/badge/Finder-File%20Provider-2563eb?labelColor=15171a)](#%EF%B8%8F-finder-での操作)
 [![UI Liquid Glass](https://img.shields.io/badge/UI-Liquid%20Glass-2563eb?labelColor=15171a)](#-画面)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?labelColor=15171a)](LICENSE)
@@ -92,17 +92,30 @@ Cloudflare R2 専用の macOS アプリです。<br>
 
 ### 1. ビルドして起動
 
-macOS 26 以降、Xcode 27（Swift 6）、[just](https://github.com/casey/just)、[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
+macOS 26 以降、Xcode 27（Swift 6.4）、[just](https://github.com/casey/just)、[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
 
 ```sh
+brew install just xcodegen
 git clone https://github.com/kandotrun/r2-mountain.git
 cd r2-mountain
+just test
+just build
+```
+
+`just build` は Finder 拡張機能を含む署名なしの Debug ビルドです。アプリの起動は次のコマンドで確認できます。
+
+```sh
+open "build/unsigned/Build/Products/Debug/R2 Mountain.app"
+```
+
+共有 Keychain を使う場合や、R2 バケットを Finder に表示する場合は、署名に使う Apple Developer アカウントで Xcode にサインインし、`project.yml` の `DEVELOPMENT_TEAM` を設定してから起動します。
+
+```sh
 just run
 ```
 
 > [!NOTE]
-> Finder 連携の拡張機能には開発用の署名が必要です。署名チームは `project.yml` の `DEVELOPMENT_TEAM` で指定します。
-> 初回の `just run`（`just build-signed`）は、自動署名のためにこの Mac を Apple Developer のデバイスとして登録します。
+自動署名では、この Mac が Apple Developer アカウントにデバイスとして登録される場合があります。別のチームを使う場合は、そのチームで設定できる Bundle ID と App Group をアプリ本体と Finder 拡張機能に指定してください。
 
 ### 2. R2 の API トークンを用意する
 
@@ -123,6 +136,18 @@ just run
 3. Finder のサイドバーの「場所」に **R2 Mountain** が出ます（`~/Library/CloudStorage/R2Mountain-<バケット>`）。
 
 Debug ビルドは File Provider の Testing Mode を使うため、システム設定で拡張機能をオンにする操作はいりません。
+
+### NAS に接続する
+
+「接続設定」の「接続方式」で「SMB」または「NFS 4.1」を選びます。SMB には `smb://nas.local/share`、NFS 4.1 には `nfs://nas.local/export` と入力できます。
+
+SMB の認証情報を入力し、サーバーのアドレスだけを指定した場合は「共有一覧を取得」を押して一覧から共有を選びます。ゲスト共有の場合は「ゲストで接続」を選びます。「保存して一覧を開く」を押すと、R2 Mountain にファイルとフォルダが表示されます。
+
+別の共有を追加するには、「保存済みの共有」で「共有を追加…」を選びます。各共有は R2 Mountain のサイドバーやメニューバーから開けます。「Finder に表示」をオンにした共有は、Finder の「場所」にも登録されます。
+
+オフラインで使うファイルやフォルダは、Finder の「ダウンロード済みを保持」で Mac に残せます。取得済みのファイルは接続が切れても利用でき、編集内容は NAS に再接続したときに同期されます。サーバー側でも変更されている場合は同期エラーを表示し、ローカルの編集内容を残します。
+
+NFS は「保存して接続」を押すと Finder で開きます。アプリはマウント後にバージョン 4.1 で接続できたことを確認します。
 
 ## ⌨️ ウィンドウのキーボード操作
 
@@ -165,9 +190,15 @@ docs/           # 仕様書、実装計画、検証記録
 ```sh
 just test          # MountainCore の単体テスト（認証情報は不要）
 just lint          # swift format による静的検査
+just build         # Finder 拡張機能を含む署名なしの Debug ビルド
+just dmg           # 署名なしのユニバーサル Release DMG
 just build-signed  # 開発用署名でビルド
 just run           # ビルドして起動
 ```
+
+`just dmg` は macOS 26 以降向けに `build/R2-Mountain-macos-universal-unsigned.dmg` を作成します。アプリ本体と Finder 拡張機能の両方が Apple Silicon と Intel に対応します。
+
+配布する場合は、アプリ本体と Finder 拡張機能を Developer ID と共有 Keychain を許可するプロビジョニングプロファイルで署名します。そのアプリを DMG にまとめ、DMG に署名して Apple の公証を通します。Finder 拡張機能は、利用する Mac のシステム設定で有効化が必要な場合があります。
 
 実 R2 での検証の手順は [実 R2 の検証手順](docs/r2-integration-testing.md) にあります。テスト用のオブジェクトは `s3-mountain-tests/` の下だけに作り、作ったキーだけを片付けます。
 

@@ -3,6 +3,13 @@ import Testing
 
 @testable import MountainCore
 
+var testTemporaryDirectory: URL {
+  if let directory = ProcessInfo.processInfo.environment["R2_MOUNTAIN_TEST_TMPDIR"] {
+    return URL(fileURLWithPath: directory, isDirectory: true)
+  }
+  return FileManager.default.temporaryDirectory
+}
+
 actor RecordingS3Transport: S3HTTPTransport {
   private var responses: [S3HTTPResponse]
   private var captured: [S3HTTPRequest] = []

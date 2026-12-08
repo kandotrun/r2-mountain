@@ -304,7 +304,7 @@ struct MountWorkspace {
   let journal: URL
 
   init() throws {
-    root = FileManager.default.temporaryDirectory.appendingPathComponent(
+    root = testTemporaryDirectory.appendingPathComponent(
       "mount-tests-" + UUID().uuidString)
     journal = root.appendingPathComponent("journals", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

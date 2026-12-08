@@ -32,7 +32,7 @@ private struct SeededEngine {
   let jobs: [UploadJob]
 
   init() throws {
-    directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+    directory = testTemporaryDirectory.appendingPathComponent(
       "clear-finished-" + UUID().uuidString)
     let other = R2Configuration(accountID: String(repeating: "1", count: 32), bucket: "other")
     jobs = [
