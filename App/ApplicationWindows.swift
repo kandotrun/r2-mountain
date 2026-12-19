@@ -2,13 +2,26 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class ApplicationWindows: NSObject, NSWindowDelegate {
+final class ApplicationWindows: NSObject, NSWindowDelegate, ObservableObject {
   static let shared = ApplicationWindows()
+
+  enum Destination {
+    case r2
+    case smb(String)
+  }
+
+  @Published var destination: Destination?
+
+  var selectedSMBShareID: String? {
+    if case .smb(let id) = destination { return id }
+    return nil
+  }
 
   private var mainWindow: NSWindow?
   private var settingsWindow: NSWindow?
 
-  func showMain(revealingTransfers: Bool = false) {
+  func showMain(revealingTransfers: Bool = false, destination: Destination? = nil) {
+    if let destination { self.destination = destination }
     if revealingTransfers { UserDefaults.standard.set(true, forKey: "window.showsTransfers") }
     if mainWindow == nil {
       let hosting = NSHostingController(

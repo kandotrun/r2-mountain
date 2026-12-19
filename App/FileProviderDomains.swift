@@ -28,8 +28,12 @@ final class FileProviderDomains: ObservableObject {
     domainObserver = NotificationCenter.default.addObserver(
       forName: .fileProviderDomainDidChange, object: nil, queue: .main
     ) { _ in
-      Task { @MainActor in await FileProviderDomains.shared.refresh() }
+      Task { @MainActor in
+        await FileProviderDomains.shared.refresh()
+        await SMBFinderDomains.shared.refresh()
+      }
     }
+    _ = SMBFinderDomains.shared
   }
 
   func setEnabled(_ enabled: Bool) async { await controller.setEnabled(enabled) }
@@ -59,7 +63,9 @@ final class FileProviderDomains: ObservableObject {
   /// Items File Provider backed off from (for a missing key or no network) retry right away.
   func resolveErrors(_ code: NSFileProviderError.Code) {
     Task {
-      for domain in (try? await NSFileProviderManager.domains()) ?? [] {
+      for domain in (try? await NSFileProviderManager.domains()) ?? []
+      where code == .serverUnreachable || !SMBConfiguration.isSMBDomain(domain.identifier.rawValue)
+      {
         NSFileProviderManager(for: domain)?.signalErrorResolved(NSFileProviderError(code)) { _ in }
       }
     }
@@ -89,7 +95,9 @@ private final class FileProviderSystem: FinderDomainSystem {
   }
 
   func domains() async throws -> [FinderDomainState] {
-    try await NSFileProviderManager.domains().map {
+    try await NSFileProviderManager.domains().filter {
+      !SMBConfiguration.isSMBDomain($0.identifier.rawValue)
+    }.map {
       FinderDomainState(id: $0.identifier.rawValue, userEnabled: $0.userEnabled)
     }
   }
@@ -99,6 +107,7 @@ private final class FileProviderSystem: FinderDomainSystem {
   }
 
   func removeDomain(_ id: String) async throws {
+    guard !SMBConfiguration.isSMBDomain(id) else { return }
     let registered = try await NSFileProviderManager.domains()
     guard let domain = registered.first(where: { $0.identifier.rawValue == id }) else { return }
     let preserved = try await NSFileProviderManager.remove(domain, mode: .preserveDirtyUserData)

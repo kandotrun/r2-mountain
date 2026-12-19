@@ -105,6 +105,13 @@ public actor ItemStore {
 
   public func children(of id: String) -> [ItemRecord] { (try? childRecords(of: id)) ?? [] }
 
+  public func cachedChildren(of id: String) -> [ItemRecord]? {
+    guard
+      (try? database.integer("SELECT COUNT(*) FROM listings WHERE folder_id = ?", [.text(id)])) == 1
+    else { return nil }
+    return try? childRecords(of: id)
+  }
+
   /// Matches a listing to stored records by exact key bytes, assigns UUIDs to new keys, deletes
   /// children the listing no longer contains (unless it is truncated) and logs what changed.
   public func reconcile(folderID: String, listing: FolderListing) throws -> [ItemRecord] {
@@ -116,17 +123,26 @@ public actor ItemStore {
   public func reconcile(folderID: String, listing: FolderListing, listedAfter: Int64) throws
     -> [ItemRecord]
   {
+    try reconcile(
+      folderID: folderID, folderKey: listing.path.prefix, entries: listing.folders + listing.files,
+      isTruncated: listing.isTruncated, listedAfter: listedAfter)
+  }
+
+  public func reconcile(
+    folderID: String, folderKey: String, entries: [RemoteEntry], isTruncated: Bool = false,
+    listedAfter: Int64
+  ) throws -> [ItemRecord] {
     try database.transaction {
       guard let folder = try fetch(id: folderID), folder.isFolder else {
         throw ItemStoreError.notFound(folderID)
       }
-      guard folder.key.utf8.elementsEqual(listing.path.prefix.utf8) else {
-        throw ItemStoreError.listingMismatch(folder: folder.key, listing: listing.path.prefix)
+      guard folder.key.utf8.elementsEqual(folderKey.utf8) else {
+        throw ItemStoreError.listingMismatch(folder: folder.key, listing: folderKey)
       }
       let newer = try changedIDs(after: listedAfter)
       let vacated = try vacatedKeys(after: listedAfter)
       var listed = Set<String>()
-      for entry in listing.folders + listing.files {
+      for entry in entries {
         let existing = try fetch(key: entry.key)
         if let existing, newer.contains(existing.id) {
           listed.insert(existing.id)
@@ -135,16 +151,18 @@ public actor ItemStore {
         if existing == nil, vacated.contains(Array(entry.key.utf8)) { continue }
         var record = ItemRecord(
           id: existing?.id ?? UUID().uuidString, key: entry.key, parentID: folder.id,
-          name: entry.name, isFolder: entry.kind == .folder)
+          name: entry.name, isFolder: entry.kind == .folder, eTag: entry.eTag)
         if !record.isFolder {
           record.size = entry.size
           record.modified = entry.lastModified
-          if let existing, Self.isSameObject(existing, as: entry) { record.eTag = existing.eTag }
+          if entry.eTag == nil, let existing, Self.isSameObject(existing, as: entry) {
+            record.eTag = existing.eTag
+          }
         }
         try place(record)
         listed.insert(record.id)
       }
-      if !listing.isTruncated {
+      if !isTruncated {
         for child in try childRecords(of: folder.id) where !listed.contains(child.id) {
           if try isNewer(child, in: newer) { continue }
           try delete(child)

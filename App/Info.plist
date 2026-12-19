@@ -24,6 +24,8 @@
 	<true/>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>R2 Mountain はローカルネットワークの SMB 共有に接続し、Finder と同期します。</string>
 	<key>R2MountainAppGroup</key>
 	<string>$(TeamIdentifierPrefix)run.kan.s3mountain</string>
 	<key>R2MountainKeychainGroup</key>

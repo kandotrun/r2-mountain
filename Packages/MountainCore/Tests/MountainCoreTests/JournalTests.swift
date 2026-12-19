@@ -5,7 +5,7 @@ import Testing
 
 @Suite struct JournalTests {
   @Test func corruptionIsIsolatedAndPermissionsArePrivate() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = testTemporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = JournalStore(directory: root)
     try store.prepare()
@@ -22,7 +22,7 @@ import Testing
   }
 
   @Test func deleteRemovesOnlyThatJournalAndToleratesMissingFiles() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = testTemporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = JournalStore(directory: root)
     let kept = makeJob(.paused)
@@ -37,7 +37,7 @@ import Testing
   }
 
   @Test func folderImportSkipsLinksAndMacMetadata() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = testTemporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     for name in ["normal.txt", ".hidden", ".DS_Store", "._normal.txt"] {

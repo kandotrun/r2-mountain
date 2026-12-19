@@ -7,16 +7,55 @@ struct MainWindowView: View {
   @ObservedObject var model: UploadViewModel
   @ObservedObject var browser: BrowserModel
   @ObservedObject private var finder = FileProviderDomains.shared
+  @ObservedObject private var smbFinder = SMBFinderDomains.shared
+  @ObservedObject private var windows = ApplicationWindows.shared
+  @AppStorage(ConnectionType.preferenceKey) private var savedType: ConnectionType = .r2
   @AppStorage("window.showsTransfers") private var showsTransfers = true
   @State private var showsNewFolder = false
 
+  private var activeSMB: SMBFinderDomains.Share? {
+    if let id = windows.selectedSMBShareID,
+      let share = smbFinder.shares.first(where: { $0.id == id })
+    {
+      return share
+    }
+    if model.isConfigured {
+      if case .r2 = windows.destination { return nil }
+      if savedType != .smb { return nil }
+    }
+    return smbFinder.shares.first
+  }
+
+  private var selection: Binding<SidebarDestination?> {
+    Binding {
+      if let activeSMB { return .smb(activeSMB.id) }
+      return browser.isConnected ? .r2(browser.current) : nil
+    } set: { selection in
+      switch selection {
+      case .r2(let path):
+        windows.destination = .r2
+        browser.open(path)
+      case .smb(let id):
+        windows.destination = .smb(id)
+      case nil:
+        break
+      }
+    }
+  }
+
   var body: some View {
     NavigationSplitView {
-      SidebarView(model: model, browser: browser, finder: finder)
-        .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
+      SidebarView(
+        model: model, browser: browser, finder: finder,
+        smbShares: smbFinder.shares, selection: selection
+      )
+      .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
     } detail: {
       Group {
-        if model.isConfigured {
+        if let activeSMB {
+          SMBShareBrowserView(share: activeSMB, finder: smbFinder)
+            .id(activeSMB.id)
+        } else if model.isConfigured {
           FolderBrowserView(model: model, browser: browser)
         } else {
           ContentUnavailableView {
@@ -31,11 +70,13 @@ struct MainWindowView: View {
         }
       }
       .navigationTitle(
-        browser.isConnected ? browser.displayName(of: browser.current) : "R2 Mountain"
+        activeSMB?.configuration.displayName
+          ?? (browser.isConnected ? browser.displayName(of: browser.current) : "R2 Mountain")
       )
       .navigationSubtitle(
-        browser.isConnected && !browser.current.isRoot
-          ? browser.displayPath(of: browser.current) : ""
+        activeSMB?.configuration.host
+          ?? (browser.isConnected && !browser.current.isRoot
+            ? browser.displayPath(of: browser.current) : "")
       )
     }
     .inspector(isPresented: $showsTransfers) {
@@ -50,6 +91,18 @@ struct MainWindowView: View {
   }
 
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    if activeSMB == nil { r2Toolbar }
+    ToolbarItem(placement: .primaryAction) {
+      Button {
+        showsTransfers.toggle()
+      } label: {
+        TransfersToolbarLabel(summary: model.summary)
+      }
+      .help(showsTransfers ? "転送状況を隠す" : "転送状況を表示")
+    }
+  }
+
+  @ToolbarContentBuilder private var r2Toolbar: some ToolbarContent {
     ToolbarItemGroup(placement: .navigation) {
       Button(action: browser.goBack) { Label("戻る", systemImage: "chevron.backward") }
         .help("戻る")
@@ -86,14 +139,6 @@ struct MainWindowView: View {
       .keyboardShortcut("o", modifiers: .command)
     }
     ToolbarSpacer(.fixed, placement: .primaryAction)
-    ToolbarItem(placement: .primaryAction) {
-      Button {
-        showsTransfers.toggle()
-      } label: {
-        TransfersToolbarLabel(summary: model.summary)
-      }
-      .help(showsTransfers ? "転送状況を隠す" : "転送状況を表示")
-    }
   }
 }
 
@@ -125,10 +170,17 @@ private struct TransfersToolbarLabel: View {
 
 // MARK: - Sidebar
 
+private enum SidebarDestination: Hashable {
+  case r2(FolderPath)
+  case smb(String)
+}
+
 private struct SidebarView: View {
   @ObservedObject var model: UploadViewModel
   @ObservedObject var browser: BrowserModel
   @ObservedObject var finder: FileProviderDomains
+  let smbShares: [SMBFinderDomains.Share]
+  let selection: Binding<SidebarDestination?>
 
   var body: some View {
     List(selection: selection) {
@@ -150,6 +202,29 @@ private struct SidebarView: View {
           }
         }
       }
+      if !smbShares.isEmpty {
+        Section("共有") {
+          ForEach(smbShares) { share in
+            let configuration = share.configuration
+            Label {
+              VStack(alignment: .leading, spacing: 1) {
+                Text(configuration.displayName).lineLimit(1)
+                if smbShares.contains(where: {
+                  $0.id != share.id && $0.configuration.displayName == configuration.displayName
+                }) {
+                  Text(configuration.address.absoluteString)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .truncationMode(.middle)
+                }
+              }
+            } icon: {
+              Image(systemName: "externaldrive.connected.to.line.below")
+            }
+            .help(configuration.address.absoluteString)
+            .tag(SidebarDestination.smb(share.id))
+          }
+        }
+      }
     }
     .listStyle(.sidebar)
     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -162,7 +237,7 @@ private struct SidebarView: View {
         .buttonStyle(.borderless)
         .keyboardShortcut(",", modifiers: .command)
         Spacer(minLength: 8)
-        if finder.status.isAvailableInFinder {
+        if case .r2 = selection.wrappedValue, finder.status.isAvailableInFinder {
           Button(action: openInFinder) {
             // The sidebar can be narrower than both labels.
             ViewThatFits(in: .horizontal) {
@@ -187,13 +262,6 @@ private struct SidebarView: View {
       }
     }
   }
-
-  private var selection: Binding<FolderPath?> {
-    Binding(
-      get: { browser.current },
-      set: { path in if let path { browser.open(path) } }
-    )
-  }
 }
 
 private struct SidebarFolderRow: View {
@@ -215,7 +283,7 @@ private struct SidebarFolderRow: View {
     } icon: {
       Image(systemName: systemImage).foregroundStyle(.secondary)
     }
-    .tag(path)
+    .tag(SidebarDestination.r2(path))
   }
 }
 

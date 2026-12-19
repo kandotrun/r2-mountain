@@ -6,6 +6,7 @@ struct MenuBarPanel: View {
   @ObservedObject var model: UploadViewModel
   @ObservedObject var browser: BrowserModel
   @ObservedObject var finder: FileProviderDomains
+  @ObservedObject private var smbFinder = SMBFinderDomains.shared
   @State private var dropTargeted = false
   @State private var creatingFolder = false
 
@@ -20,9 +21,10 @@ struct MenuBarPanel: View {
         }
         uploadCard
         if !model.jobs.isEmpty { recentTransfers }
-      } else {
+      } else if smbFinder.shares.isEmpty {
         setupPrompt
       }
+      if !smbFinder.shares.isEmpty { smbShortcuts }
       MessageBanners(model: model).padding(.horizontal, -14)
     }
     .padding(16)
@@ -40,7 +42,7 @@ struct MenuBarPanel: View {
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 1) {
         Text("R2 Mountain").font(.headline)
-        Text(model.isConfigured ? model.summary.headline : "未接続")
+        Text(subtitle)
           .font(.callout)
           .foregroundStyle(.secondary)
       }
@@ -72,6 +74,31 @@ struct MenuBarPanel: View {
     }
   }
 
+  private var subtitle: String {
+    if model.isConfigured { return model.summary.headline }
+    return smbFinder.shares.isEmpty ? "未接続" : "SMB 共有 \(smbFinder.shares.count) 件"
+  }
+
+  @ViewBuilder private var smbShortcuts: some View {
+    if let share = smbFinder.shares.first, smbFinder.shares.count == 1 {
+      Button {
+        ApplicationWindows.shared.showMain(destination: .smb(share.id))
+      } label: {
+        Label(share.configuration.displayName, systemImage: "folder")
+      }
+      .buttonStyle(.glass)
+      .help("ファイル一覧を開く")
+    } else {
+      Menu("SMB のファイル一覧", systemImage: "folder") {
+        ForEach(smbFinder.shares) { share in
+          Button("\(share.configuration.displayName) — \(share.configuration.host)") {
+            ApplicationWindows.shared.showMain(destination: .smb(share.id))
+          }
+        }
+      }
+    }
+  }
+
   /// The panel closes when a drag starts elsewhere, so choosing files is the main path here;
   /// drops still work when they can reach the panel.
   private var uploadCard: some View {
@@ -95,7 +122,7 @@ struct MenuBarPanel: View {
         Button("ファイルを選択…") { model.chooseFiles() }
           .buttonStyle(.glassProminent)
           .keyboardShortcut("o", modifiers: .command)
-        Button("ウィンドウにドロップ") { ApplicationWindows.shared.showMain() }
+        Button("ウィンドウにドロップ") { ApplicationWindows.shared.showMain(destination: .r2) }
           .buttonStyle(.glass)
           .help("ウィンドウを開いて、ファイルやフォルダをドロップします")
       }
@@ -166,7 +193,9 @@ private struct DestinationMenu: View {
             if let path = entry.folderPath { folderButton(path) }
           }
           if folders.count > Self.folderLimit || browser.listing?.isTruncated == true {
-            Button("ほかのフォルダをウィンドウで選ぶ…") { ApplicationWindows.shared.showMain() }
+            Button("ほかのフォルダをウィンドウで選ぶ…") {
+              ApplicationWindows.shared.showMain(destination: .r2)
+            }
           }
         }
       }
@@ -180,7 +209,9 @@ private struct DestinationMenu: View {
       }
       Divider()
       Button("新規フォルダ…", systemImage: "folder.badge.plus", action: onNewFolder)
-      Button("ウィンドウで選ぶ…", systemImage: "macwindow") { ApplicationWindows.shared.showMain() }
+      Button("ウィンドウで選ぶ…", systemImage: "macwindow") {
+        ApplicationWindows.shared.showMain(destination: .r2)
+      }
     } label: {
       HStack(spacing: 10) {
         Image(systemName: browser.current.isRoot ? "externaldrive.fill" : "folder.fill")

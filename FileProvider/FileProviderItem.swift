@@ -63,10 +63,10 @@ final class FileProviderItem: NSObject, NSFileProviderItem, @unchecked Sendable 
   /// Content follows the ETag, or size and date when a listing gave no ETag. Metadata follows
   /// the key, which changes on rename and move.
   var itemVersion: NSFileProviderItemVersion {
-    let content =
+    let fallback =
       record.isFolder
-      ? "folder"
-      : record.eTag ?? "\(record.size ?? -1)@\(record.modified?.timeIntervalSince1970 ?? 0)"
+      ? "folder" : "\(record.size ?? -1)@\(record.modified?.timeIntervalSince1970 ?? 0)"
+    let content = record.eTag ?? fallback
     return NSFileProviderItemVersion(
       contentVersion: Data(content.utf8), metadataVersion: versionDigest(record.key))
   }

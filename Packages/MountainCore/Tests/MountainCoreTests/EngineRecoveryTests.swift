@@ -162,7 +162,7 @@ private struct EngineWorkspace {
   let source: URL
   let journal: URL
   init(bytes: Int) throws {
-    root = FileManager.default.temporaryDirectory.appendingPathComponent(
+    root = testTemporaryDirectory.appendingPathComponent(
       "engine-tests-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     source = root.appendingPathComponent("素材.mov")

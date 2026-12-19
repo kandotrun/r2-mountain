@@ -36,16 +36,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSMultipleInstancesProhibited: true
+        NSLocalNetworkUsageDescription: R2 Mountain はローカルネットワークの SMB 共有に接続し、Finder と同期します。
         R2MountainAppGroup: $(TeamIdentifierPrefix)run.kan.s3mountain
         R2MountainKeychainGroup: $(AppIdentifierPrefix)run.kan.s3mountain.shared
-    entitlements:
-      path: App/R2Mountain.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - $(TeamIdentifierPrefix)run.kan.s3mountain
-        keychain-access-groups:
-          - $(AppIdentifierPrefix)run.kan.s3mountain.shared
-        com.apple.developer.fileprovider.testing-mode: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: run.kan.s3mountain
@@ -55,6 +48,11 @@ targets:
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "1"
         COMBINE_HIDPI_IMAGES: YES
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: App/R2Mountain.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: App/R2MountainRelease.entitlements
   R2MountainFileProvider:
     type: app-extension
     platform: macOS
